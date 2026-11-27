@@ -29,6 +29,10 @@ type SessionStore struct {
 	redis *redis.Client
 }
 
+type SessionIssuer interface {
+	Create(ctx context.Context, userID uuid.UUID) (string, error)
+}
+
 func NewSessionStore(client *redis.Client) *SessionStore {
 	return &SessionStore{redis: client}
 }

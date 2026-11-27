@@ -14,15 +14,15 @@ import (
 )
 
 type mockLoginService struct {
-	user *users.User
-	err  error
+	result *LoginResult
+	err    error
 }
 
-func (m *mockLoginService) Authenticate(
+func (m *mockLoginService) Login(
 	ctx context.Context,
 	initData string,
-) (*users.User, error) {
-	return m.user, m.err
+) (*LoginResult, error) {
+	return m.result, m.err
 }
 
 func TestHandler_Login(t *testing.T) {
@@ -36,10 +36,14 @@ func TestHandler_Login(t *testing.T) {
 			name: "successful login",
 			body: `{"init_data":"signed-data"}`,
 			service: &mockLoginService{
-				user: &users.User{
-					ID:         uuid.New(),
-					TelegramID: 123456789,
-					FirstName:  "Alice",
+				result: &LoginResult{
+					User: &users.User{
+						ID:         uuid.New(),
+						TelegramID: 123456789,
+						FirstName:  "Alice",
+					},
+					AccessToken: "test-token",
+					ExpiresIn:   86400,
 				},
 			},
 			wantStatus: http.StatusOK,
@@ -128,6 +132,17 @@ func TestHandler_Login(t *testing.T) {
 				userData, ok := response["user"].(map[string]any)
 				if !ok {
 					t.Fatalf("missing user in response: %v", response)
+				}
+				if response["access_token"] != "test-token" {
+					t.Fatalf("unexpected access token: %v", response["access_token"])
+				}
+
+				if response["token_type"] != "Bearer" {
+					t.Fatalf("unexpected token type: %v", response["token_type"])
+				}
+
+				if response["expires_in"] != float64(86400) {
+					t.Fatalf("unexpected expires_in: %v", response["expires_in"])
 				}
 
 				if userData["first_name"] != "Alice" {

@@ -12,7 +12,7 @@ import (
 )
 
 type AuthService interface {
-	Authenticate(ctx context.Context, initData string) (*users.User, error)
+	Login(ctx context.Context, initData string) (*LoginResult, error)
 }
 type Handler struct {
 	service AuthService
@@ -29,7 +29,10 @@ type LoginRequest struct {
 }
 
 type LoginResponse struct {
-	User users.PublicUser `json:"user"`
+	AccessToken string           `json:"access_token"`
+	TokenType   string           `json:"token_type"`
+	ExpiresIn   int64            `json:"expires_in"`
+	User        users.PublicUser `json:"user"`
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
@@ -49,7 +52,7 @@ func matchAuthServiceError(w http.ResponseWriter, err error) {
 }
 
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -72,22 +75,37 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := h.service.Authenticate(r.Context(), req.InitData)
+	result, err := h.service.Login(r.Context(), req.InitData)
 	if err != nil {
-		matchAuthServiceError(w, err)
+		switch {
+		case errors.Is(err, ErrInvalidInitData),
+			errors.Is(err, ErrExpiredInitData):
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+
+		default:
+			log.Printf("telegram login failed: %v", err)
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+		}
 		return
 	}
 
-	if user == nil {
-		log.Print("telegram authentication returned nil user")
+	if result == nil || result.User == nil || result.AccessToken == "" {
+		log.Print("telegram login returned invalid result")
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
+	response := LoginResponse{
+		AccessToken: result.AccessToken,
+		TokenType:   "Bearer",
+		ExpiresIn:   result.ExpiresIn,
+		User:        users.ToPublicUser(result.User),
+	}
 
-	response := LoginResponse{User: users.ToPublicUser(user)}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+
 	if err := json.NewEncoder(w).Encode(response); err != nil {
-		log.Printf("encode authentication response: %v", err)
+		log.Printf("encode login response: %v", err)
 	}
 }
