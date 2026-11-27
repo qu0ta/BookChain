@@ -61,9 +61,11 @@ func TestService_Authenticate(t *testing.T) {
 				Username:  "alice",
 			},
 		}
-
+		sessions := &mockSessionIssuer{
+			token: "test-session-token",
+		}
 		repo := &mockAuthUserRepo{}
-		service := NewService(validator, repo)
+		service := NewService(validator, repo, sessions)
 
 		user, err := service.Authenticate(
 			context.Background(),
@@ -94,9 +96,12 @@ func TestService_Authenticate(t *testing.T) {
 		validator := &mockValidator{
 			err: ErrInvalidInitData,
 		}
+		sessions := &mockSessionIssuer{
+			token: "test-session-token",
+		}
 
 		repo := &mockAuthUserRepo{}
-		service := NewService(validator, repo)
+		service := NewService(validator, repo, sessions)
 
 		_, err := service.Authenticate(
 			context.Background(),
@@ -125,8 +130,10 @@ func TestService_Authenticate(t *testing.T) {
 		repo := &mockAuthUserRepo{
 			err: dbErr,
 		}
-
-		service := NewService(validator, repo)
+		sessions := &mockSessionIssuer{
+			token: "test-session-token",
+		}
+		service := NewService(validator, repo, sessions)
 
 		_, err := service.Authenticate(
 			context.Background(),
@@ -137,4 +144,72 @@ func TestService_Authenticate(t *testing.T) {
 			t.Fatalf("expected database error, got %v", err)
 		}
 	})
+}
+
+type mockSessionIssuer struct {
+	token  string
+	err    error
+	called bool
+}
+
+func (m *mockSessionIssuer) Create(
+	ctx context.Context,
+	userID uuid.UUID,
+) (string, error) {
+	m.called = true
+
+	if m.err != nil {
+		return "", m.err
+	}
+
+	return m.token, nil
+}
+
+func TestService_Login(t *testing.T) {
+	validator := &mockValidator{
+		user: &TelegramUser{
+			ID:        123456789,
+			FirstName: "Alice",
+		},
+	}
+
+	repo := &mockAuthUserRepo{}
+
+	sessions := &mockSessionIssuer{
+		token: "test-session-token",
+	}
+
+	service := NewService(
+		validator,
+		repo,
+		sessions,
+	)
+
+	result, err := service.Login(
+		context.Background(),
+		"signed-init-data",
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !repo.called {
+		t.Fatal("user repository was not called")
+	}
+
+	if !sessions.called {
+		t.Fatal("session store was not called")
+	}
+
+	if result.AccessToken != "test-session-token" {
+		t.Fatalf("unexpected token: %s", result.AccessToken)
+	}
+
+	if result.ExpiresIn != 86400 {
+		t.Fatalf("unexpected expiration: %d", result.ExpiresIn)
+	}
+
+	if result.User.TelegramID != 123456789 {
+		t.Fatalf("unexpected user: %+v", result.User)
+	}
 }

@@ -45,12 +45,11 @@ func main() {
 	userService := users.NewService(userRepo)
 	userHandler := users.NewHandler(userService)
 
-	telegramValidator := auth.NewTelegramAuth(cfg.TelegramBotToken)
-	authService := auth.NewService(telegramValidator, userRepo)
-	authHandler := auth.NewHandler(authService)
-
 	sessionStore := auth.NewSessionStore(redisClient)
-	_ = sessionStore
+
+	telegramValidator := auth.NewTelegramAuth(cfg.TelegramBotToken)
+	authService := auth.NewService(telegramValidator, userRepo, sessionStore)
+	authHandler := auth.NewHandler(authService)
 
 	server := httpserver.New(
 		cfg.HTTPPort, pool, userHandler, authHandler,
